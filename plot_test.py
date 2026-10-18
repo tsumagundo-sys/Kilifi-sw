@@ -1,0 +1,8 @@
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots()
+ax.plot([1, 2, 3], [1, 4, 9])
+fig.savefig("my_plot.png", dpi=150)
+print("saved my_plot.png")

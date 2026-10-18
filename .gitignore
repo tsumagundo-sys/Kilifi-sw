@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# Virtual envs
+.venv/
+venv/
+
+# FEniCSx / mesh output
+*.xdmf
+*.h5
+*.bp/
+*.vtu
+*.pvtu
+*.pvd
+*.msh
+out/
+results/
+
+# Images (regenerable plots)
+*.png
+
+# Jupyter
+*.ipynb_checkpoints
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
