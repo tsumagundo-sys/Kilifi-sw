@@ -17,10 +17,10 @@ venv/
 *.pvd
 *.msh
 out/
-results/
 
 # Images (regenerable plots)
 *.png
+!results/*.png
 
 # Jupyter
 *.ipynb_checkpoints
