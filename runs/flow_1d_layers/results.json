@@ -1,0 +1,18 @@
+{
+  "summary": {
+    "n_cells": 40,
+    "n_dofs": 41,
+    "head_min": 2.0,
+    "head_max": 5.0
+  },
+  "meta": {
+    "timestamp_utc": "2026-10-19T10:35:12+00:00",
+    "config_sha256": "e45582c2260aba5e",
+    "git_commit": "5b55f6c",
+    "git_dirty": true,
+    "python": "3.11.17",
+    "dolfinx": "0.11.0",
+    "numpy": "2.4.6",
+    "wall_seconds": 0.009
+  }
+}

@@ -1,0 +1,13 @@
+problem: transport_1d
+mesh:
+  dimension: 1
+  lengths: [10.0]
+  cells: [400]
+transport:
+  v: 1.0
+  D: 0.002
+  t_end: 5.0
+  nsteps: 400
+  theta: 0.5
+  supg: true
+  c_in: 1.0

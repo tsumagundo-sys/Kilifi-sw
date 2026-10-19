@@ -1,0 +1,13 @@
+problem: flow
+mesh:
+  dimension: 1
+  lengths: [100.0]
+  cells: [40]
+conductivity:
+  type: layers_x
+  interfaces: [50.0]
+  values: [1.0e-3, 1.0e-4]
+boundary:
+  head:
+    left: 5.0
+    right: 2.0
