@@ -38,3 +38,15 @@ def test_transport_run_reports_error_against_ogata_banks(tmp_path):
     summary, run_dir = run(path)
     assert summary["l2_error_vs_ogata_banks"] < 0.05
     assert abs(summary["courant"] - 0.5) < 1e-12
+
+def test_mixed_flow_run_reports_conservation(tmp_path):
+    path = write_config(tmp_path, {
+        "problem": "flow", "formulation": "mixed",
+        "mesh": {"dimension": 2, "lengths": [10.0, 2.0], "cells": [10, 2]},
+        "conductivity": {"type": "layers_x", "interfaces": [5.0], "values": [1.0, 0.1]},
+        "boundary": {"head": {"left": 1.0, "right": 0.0}},
+    })
+    summary, run_dir = run(path)
+    assert summary["max_cell_imbalance"] < 1e-10
+    assert summary["normal_flux_jump"] < 1e-10
+    assert (run_dir / "results.json").exists()

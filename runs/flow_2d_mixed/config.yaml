@@ -1,0 +1,14 @@
+problem: flow
+formulation: mixed
+mesh:
+  dimension: 2
+  lengths: [100.0, 20.0]
+  cells: [40, 8]
+conductivity:
+  type: layers_x
+  interfaces: [50.0]
+  values: [86.4, 8.64]
+boundary:
+  head:
+    left: 5.0
+    right: 2.0

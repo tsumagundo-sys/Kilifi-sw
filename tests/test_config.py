@@ -46,3 +46,20 @@ def test_all_errors_are_reported_together():
     with pytest.raises(ConfigError) as err:
         validate(c)
     assert "mesh.lengths" in str(err.value) and "mesh.cells" in str(err.value)
+
+def test_mixed_formulation_is_accepted_in_2d():
+    c = good_flow(); c["formulation"] = "mixed"
+    assert validate(c)["formulation"] == "mixed"
+
+
+def test_mixed_formulation_is_rejected_in_1d():
+    c = good_flow(); c["formulation"] = "mixed"
+    c["mesh"] = {"dimension": 1, "lengths": [100.0], "cells": [40]}
+    with pytest.raises(ConfigError, match="mixed"):
+        validate(c)
+
+
+def test_unknown_formulation_is_rejected():
+    c = good_flow(); c["formulation"] = "banana"
+    with pytest.raises(ConfigError, match="formulation"):
+        validate(c)

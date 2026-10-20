@@ -59,6 +59,13 @@ def _validate_flow(cfg, out, errors):
     else:
         errors.append(f"conductivity.type: must be 'uniform' or 'layers_x', got {ktype!r}")
 
+    form = cfg.get("formulation", "galerkin")
+    if form not in ("galerkin", "mixed"):
+        errors.append(f"formulation: must be 'galerkin' or 'mixed', got {form!r}")
+    elif form == "mixed" and dim == 1:
+        errors.append("formulation: 'mixed' needs mesh.dimension 2 or 3")
+    out["formulation"] = form
+
     heads = (cfg.get("boundary") or {}).get("head")
     allowed = ALL_FACES[: 2 * dim]
     if not isinstance(heads, dict) or not heads:

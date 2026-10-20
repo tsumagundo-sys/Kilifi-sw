@@ -1,0 +1,23 @@
+{
+  "summary": {
+    "formulation": "mixed (RT x DG0)",
+    "n_cells": 640,
+    "n_dofs": 1648,
+    "head_min": 2.0454545454545396,
+    "head_max": 4.995454545454534,
+    "max_cell_imbalance": 5.910985980482968e-13,
+    "global_imbalance": 6.380451722520775e-13,
+    "net_outflow": -6.380451722520775e-13,
+    "normal_flux_jump": 2.5148690168557037e-15
+  },
+  "meta": {
+    "timestamp_utc": "2026-10-20T07:33:26+00:00",
+    "config_sha256": "92f7387b1ad3825f",
+    "git_commit": "a207e45",
+    "git_dirty": true,
+    "python": "3.11.17",
+    "dolfinx": "0.11.0",
+    "numpy": "2.4.6",
+    "wall_seconds": 0.046
+  }
+}

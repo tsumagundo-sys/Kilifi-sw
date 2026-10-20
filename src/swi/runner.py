@@ -14,7 +14,7 @@ from swi.analytic import ogata_banks
 from swi.config import load_config
 from swi.flow import solve_flow
 from swi.transport1d import solve_transient_ad_1d
-
+from swi.mixed import solve_flow_mixed
 
 def _git_state():
     here = Path(__file__).resolve().parent
@@ -29,12 +29,21 @@ def _git_state():
 
 
 def _run_flow(cfg):
+    if cfg.get("formulation", "galerkin") == "mixed":
+        res = solve_flow_mixed(cfg)
+        summary = {
+            "formulation": "mixed (RT x DG0)",
+            "n_cells": res["n_cells"], "n_dofs": res["n_dofs"],
+            "head_min": float(res["head_cell"].min()),
+            "head_max": float(res["head_cell"].max()),
+            **res["mass_balance"],
+        }
+        return summary, {"midpoints": res["midpoints"], "head_cell": res["head_cell"]}
     res = solve_flow(cfg)
     h = res["h"]
     summary = {"n_cells": res["n_cells"], "n_dofs": res["n_dofs"],
                "head_min": float(h.min()), "head_max": float(h.max())}
     return summary, {"coords": res["coords"], "head": h}
-
 
 def _run_transport_1d(cfg):
     m, t = cfg["mesh"], cfg["transport"]
