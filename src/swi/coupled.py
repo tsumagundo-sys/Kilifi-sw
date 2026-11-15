@@ -26,14 +26,17 @@ class CoupledSolver:
     inflow_data : list of (facets, inflow concentration)    -- as in transport_step
     c0          : initial normalised concentration, a function of x (numpy, shape (3, N))
     eps         : (rho_sea - rho_fresh) / rho_fresh
+    flux_data   : optional list of (facets, q_field) with a prescribed flux -- as in solve_mixed_darcy
     """
 
-    def __init__(self, domain, K, por, D, eps, head_data, noflow, inflow_data, c0):
+    def __init__(self, domain, K, por, D, eps, head_data, noflow, inflow_data, c0, flux_data=None):
         self.domain, self.K, self.por, self.D, self.eps = domain, K, por, D, eps
         self.head_data, self.noflow, self.inflow_data = head_data, noflow, inflow_data
+        self.flux_data = flux_data
         self.V = fem.functionspace(domain, ("Lagrange", 1))
         self.c = fem.Function(self.V)
         self.c.interpolate(c0)
+        self.q = None
         self.t = 0.0
         self.history = []
 
@@ -59,7 +62,7 @@ class CoupledSolver:
         residuals = []
         for k in range(1, maxit + 1):
             flow = solve_mixed_darcy(self.domain, self.K, 0.0, self.head_data, self.noflow,
-                                     buoyancy=buoyancy(c_it))
+                                     buoyancy=buoyancy(c_it), flux_data=self.flux_data)
             c_new = transport_step(self.V, c_old, flow["q"], self.por, self.D, dt,
                                    self.inflow_data, theta)
             r = float(np.max(np.abs(c_new.x.array - c_it.x.array)))
@@ -69,6 +72,7 @@ class CoupledSolver:
             c_it.x.array[:] = omega * c_new.x.array + (1.0 - omega) * c_it.x.array
 
         q = flow["q"]
+        self.q = q
         info = {
             "t": self.t + dt, "dt": dt, "iterations": k, "converged": residuals[-1] < tol,
             "residuals": residuals,

@@ -24,11 +24,14 @@ def boundary_facets(domain):
     return mesh.exterior_facet_indices(domain.topology)
 
 
-def solve_mixed_darcy(domain, K, f, head_data, noflow_facets, buoyancy=None):
+def solve_mixed_darcy(domain, K, f, head_data, noflow_facets, buoyancy=None, flux_data=None):
     """Steady Darcy flow  q = -K grad h,  div q = f  by the mixed RT x DG0 method.
 
     head_data     : list of (facet_indices, h_D); h_D is a number or a UFL expression.
     noflow_facets : facet indices where q.n = 0.
+    flux_data     : list of (facet_indices, q_field); q_field is a function of x (shape (3, N))
+                    returning the flux vector (shape (gdim, N)); its normal component is imposed.
+    buoyancy      : None, or (eps, c) adding q = -K (grad h + eps c e_z).
     Every exterior facet must appear in exactly one of these.
     Returns a dict with the domain, the flux function q (RT) and the head function h (DG0).
     """
@@ -42,13 +45,14 @@ def solve_mixed_darcy(domain, K, f, head_data, noflow_facets, buoyancy=None):
     if not head_data:
         raise ValueError("at least one fixed-head boundary is needed")
     noflow = np.asarray(noflow_facets, dtype=np.int32)
+    flux_data = [(np.asarray(fa, dtype=np.int32), qf) for fa, qf in (flux_data or []) if len(fa) > 0]
 
-    given = np.concatenate([fa for fa, _ in head_data] + [noflow])
+    given = np.concatenate([fa for fa, _ in head_data] + [noflow] + [fa for fa, _ in flux_data])
     if len(np.unique(given)) != len(given):
         raise ValueError("a boundary facet was assigned to more than one condition")
     exterior = mesh.exterior_facet_indices(domain.topology)
     if set(given.tolist()) != set(exterior.tolist()):
-        raise ValueError("every boundary facet needs a condition (head or no-flow); "
+        raise ValueError("every boundary facet needs a condition (head, no-flow or flux); "
                          "an unassigned facet would silently get head = 0")
 
     idx = np.concatenate([fa for fa, _ in head_data])
@@ -76,12 +80,17 @@ def solve_mixed_darcy(domain, K, f, head_data, noflow_facets, buoyancy=None):
     for i, (_, hD) in enumerate(head_data):
         L = L - _as_ufl(domain, hD) * ufl.dot(r, n) * ds(i + 1)
 
+    Qsp, _ = W.sub(0).collapse()
     bcs = []
     if len(noflow) > 0:
-        Qsp, _ = W.sub(0).collapse()
         q_zero = fem.Function(Qsp)               # zero flux
         dofs = fem.locate_dofs_topological((W.sub(0), Qsp), fdim, noflow)
         bcs.append(fem.dirichletbc(q_zero, dofs, W.sub(0)))
+    for fa, q_field in flux_data:                # prescribed normal flux
+        q_bc = fem.Function(Qsp)
+        q_bc.interpolate(q_field)
+        dofs = fem.locate_dofs_topological((W.sub(0), Qsp), fdim, fa)
+        bcs.append(fem.dirichletbc(q_bc, dofs, W.sub(0)))
 
     problem = LinearProblem(
         a, L, bcs=bcs,
