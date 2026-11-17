@@ -24,7 +24,7 @@ def boundary_facets(domain):
     return mesh.exterior_facet_indices(domain.topology)
 
 
-def solve_mixed_darcy(domain, K, f, head_data, noflow_facets, buoyancy=None, flux_data=None):
+def solve_mixed_darcy(domain, K, f, head_data, noflow_facets, buoyancy=None, flux_data=None, storage=None):
     """Steady Darcy flow  q = -K grad h,  div q = f  by the mixed RT x DG0 method.
 
     head_data     : list of (facet_indices, h_D); h_D is a number or a UFL expression.
@@ -77,6 +77,10 @@ def solve_mixed_darcy(domain, K, f, head_data, noflow_facets, buoyancy=None, flu
     if buoyancy is not None:
         eps, conc = buoyancy          # conc: normalised concentration as a UFL expression
         L = L - eps * conc * r[tdim - 1] * dx
+    if storage is not None:
+        coef, h_old = storage         # coef: UFL expression S_s r / dt ; h_old: DG0 head of the previous step
+        a = a - coef * h * s * dx
+        L = L - coef * h_old * s * dx
     for i, (_, hD) in enumerate(head_data):
         L = L - _as_ufl(domain, hD) * ufl.dot(r, n) * ds(i + 1)
 
