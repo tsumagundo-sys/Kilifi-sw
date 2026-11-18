@@ -6,7 +6,7 @@ from scipy.interpolate import LinearNDInterpolator
 
 from swi.coupled import CoupledSolver, facets_where, remaining_boundary_facets
 from swi.transport import facet_measure
-from swi.reference import isochlor_metrics
+from swi.reference import isochlor_metrics, crossing
 
 # Same inputs as the MODFLOW 6 Henry example in swi/reference.py (metres, days).
 HENRY_FEM = dict(length=2.0, height=1.0, K=864.0, por=0.35, D=0.57024, eps=0.0245, inflow=5.7024)
@@ -31,6 +31,32 @@ def make_henry(nx=40, ny=20, diagonal="crossed", **overrides):
                         inflow_data=[(left, 0.0), (right, 1.0)],
                         c0=lambda x: np.ones(x.shape[1]), flux_data=[(left, inflow_flux)])
     sim.left, sim.right, sim.params = left, right, p
+    return sim
+
+
+def make_henry3d(nx=16, nz=8, ny=2, **overrides):
+    """The Henry problem extruded in y: a slab of width ny * (length / nx) with no-flow side walls.
+
+    x is along the flow, y across the slab, z vertical. Use nz = nx * height / length for cubic cells.
+    The solution should not depend on y. Water entering through the left face is inflow * width.
+    """
+    p = {**HENRY_FEM, **overrides}
+    Lx, H = p["length"], p["height"]
+    W = ny * Lx / nx
+    pts = np.array([[0.0, 0.0, 0.0], [Lx, W, H]])
+    domain = mesh.create_box(MPI.COMM_WORLD, pts, [nx, ny, nz], mesh.CellType.tetrahedron)
+    left = facets_where(domain, lambda x: np.isclose(x[0], 0.0))
+    right = facets_where(domain, lambda x: np.isclose(x[0], Lx))
+    noflow = remaining_boundary_facets(domain, [left, right])           # side walls, top and bottom
+    z = ufl.SpatialCoordinate(domain)[2]
+    sea_head = H + p["eps"] * (H - z)
+    q_in = p["inflow"] / H
+    inflow_flux = lambda x: np.vstack((np.full(x.shape[1], q_in), np.zeros(x.shape[1]), np.zeros(x.shape[1])))
+    sim = CoupledSolver(domain, p["K"], p["por"], p["D"], p["eps"],
+                        head_data=[(right, sea_head)], noflow=noflow,
+                        inflow_data=[(left, 0.0), (right, 1.0)],
+                        c0=lambda x: np.ones(x.shape[1]), flux_data=[(left, inflow_flux)])
+    sim.left, sim.right, sim.params, sim.width = left, right, p, W
     return sim
 
 
@@ -64,11 +90,47 @@ def water_fluxes(sim):
 
 
 def sample_on_grid(sim, x, z):
-    """The P1 concentration at the points (x[i], z[j]); returns an array shaped (len(z), len(x))."""
-    pts = sim.V.tabulate_dof_coordinates()[:, :2]
-    f = LinearNDInterpolator(pts, sim.c.x.array)
+    """The P1 concentration at the points (x[i], z[j]); returns an array shaped (len(z), len(x)).
+
+    In 3D the middle plane of the slab in y is used (a mesh plane when ny is even)."""
+    pts = sim.V.tabulate_dof_coordinates()
+    c = sim.c.x.array
+    if sim.domain.geometry.dim == 3:
+        ymid = 0.5 * (pts[:, 1].min() + pts[:, 1].max())
+        keep = np.isclose(pts[:, 1], ymid)
+        xy, c = pts[keep][:, [0, 2]], c[keep]
+    else:
+        xy = pts[:, :2]
+    f = LinearNDInterpolator(xy, c)
     X, Z = np.meshgrid(x, z)
     return f(X, Z)
+
+
+def toe_on_bottom(sim, level=0.5):
+    """x where the isochlor meets the bottom (z = 0); in 3D along the middle line of the slab."""
+    pts = sim.V.tabulate_dof_coordinates()
+    c = sim.c.x.array
+    if sim.domain.geometry.dim == 3:
+        ymid = 0.5 * (pts[:, 1].min() + pts[:, 1].max())
+        keep = np.isclose(pts[:, 2], 0.0) & np.isclose(pts[:, 1], ymid)
+    else:
+        keep = np.isclose(pts[:, 1], 0.0)
+    order = np.argsort(pts[keep, 0])
+    return crossing(c[keep][order], pts[keep, 0][order], level)
+
+
+def y_spread(sim):
+    """Largest variation of c across y at fixed (x, z) in a 3D slab. Zero for a perfectly extruded solution."""
+    pts = sim.V.tabulate_dof_coordinates()
+    keys = np.round(pts[:, [0, 2]], 9)
+    _, inv = np.unique(keys, axis=0, return_inverse=True)
+    inv = np.asarray(inv).ravel()
+    c = sim.c.x.array
+    hi = np.full(inv.max() + 1, -np.inf)
+    lo = np.full(inv.max() + 1, np.inf)
+    np.maximum.at(hi, inv, c)
+    np.minimum.at(lo, inv, c)
+    return float(np.max(hi - lo))
 
 
 def compare_with_reference(sim, ref_file="results/henry_reference_classic.npz"):
