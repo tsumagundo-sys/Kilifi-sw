@@ -27,12 +27,16 @@ class CoupledSolver:
     c0          : initial normalised concentration, a function of x (numpy, shape (3, N))
     eps         : (rho_sea - rho_fresh) / rho_fresh
     flux_data   : optional list of (facets, q_field) with a prescribed flux -- as in solve_mixed_darcy
+    weight      : None (Cartesian) or the radius r as a UFL expression (axisymmetric). In that case pass
+                  K * r as K, and the flux q held by this solver is Q = r * (Darcy flux).
     """
 
-    def __init__(self, domain, K, por, D, eps, head_data, noflow, inflow_data, c0, flux_data=None):
+    def __init__(self, domain, K, por, D, eps, head_data, noflow, inflow_data, c0,
+                 flux_data=None, weight=None):
         self.domain, self.K, self.por, self.D, self.eps = domain, K, por, D, eps
         self.head_data, self.noflow, self.inflow_data = head_data, noflow, inflow_data
         self.flux_data = flux_data
+        self.weight = weight
         self.V = fem.functionspace(domain, ("Lagrange", 1))
         self.c = fem.Function(self.V)
         self.c.interpolate(c0)
@@ -64,7 +68,7 @@ class CoupledSolver:
             flow = solve_mixed_darcy(self.domain, self.K, 0.0, self.head_data, self.noflow,
                                      buoyancy=buoyancy(c_it), flux_data=self.flux_data)
             c_new = transport_step(self.V, c_old, flow["q"], self.por, self.D, dt,
-                                   self.inflow_data, theta)
+                                   self.inflow_data, theta, weight=self.weight)
             r = float(np.max(np.abs(c_new.x.array - c_it.x.array)))
             residuals.append(r)
             if r < tol:
@@ -76,12 +80,14 @@ class CoupledSolver:
         info = {
             "t": self.t + dt, "dt": dt, "iterations": k, "converged": residuals[-1] < tol,
             "residuals": residuals,
-            "salt_residual": salt_balance(self.V, c_new, c_old, q, self.por, dt, self.inflow_data, theta),
+            "salt_residual": salt_balance(self.V, c_new, c_old, q, self.por, dt, self.inflow_data,
+                                          theta, weight=self.weight),
             "water_imbalance": mass_balance(self.domain, q, 0.0)["max_cell_imbalance"],
             "max_q": float(np.max(np.abs(q.x.array))),
         }
         self.c.x.array[:] = c_new.x.array
-        info["salt_mass"] = self.por * self.integral(self.c)
+        weighted_c = self.c if self.weight is None else self.weight * self.c
+        info["salt_mass"] = self.por * self.integral(weighted_c)
         self.t += dt
         self.history.append(info)
         return info

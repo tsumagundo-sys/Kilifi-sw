@@ -32,20 +32,26 @@ class Well:
 
     Unknowns are Q = r q (RT) and the head (DG0), from the same mixed solver as before with
     K -> K r and S_s -> r S_s. The head is held at h0 at r = R.
+
+    screen = (z1, z2): the screened interval (default: the full thickness). Flux is imposed uniformly
+    over the screen; the rest of the well face (the casing) is closed.
     """
 
-    def __init__(self, nr=80, nz=2, **overrides):
+    def __init__(self, nr=80, nz=2, screen=None, **overrides):
         p = {**WELL, **overrides}
         self.p = p
+        z1, z2 = (0.0, p["b"]) if screen is None else screen
+        self.screen_interval = (z1, z2)
         pts = np.array([[0.0, 0.0], [1.0, p["b"]]])
         d = mesh.create_rectangle(MPI.COMM_WORLD, pts, [nr, nz], mesh.CellType.triangle)
         d.geometry.x[:, 0] = p["rw"] * (p["R"] / p["rw"]) ** d.geometry.x[:, 0]     # log-spaced radii
         self.domain = d
-        self.well = facets_where(d, lambda x: np.isclose(x[0], p["rw"]))
+        self.well = facets_where(
+            d, lambda x: np.isclose(x[0], p["rw"]) & (x[1] >= z1 - 1e-9) & (x[1] <= z2 + 1e-9))
         self.outer = facets_where(d, lambda x: np.isclose(x[0], p["R"]))
-        self.noflow = remaining_boundary_facets(d, [self.well, self.outer])         # top and bottom
+        self.noflow = remaining_boundary_facets(d, [self.well, self.outer])         # casing, top and bottom
         self.r = ufl.SpatialCoordinate(d)[0]
-        q_screen = p["Qw"] / (2 * np.pi * p["b"])                                   # Q = r q at the screen
+        q_screen = p["Qw"] / (2 * np.pi * (z2 - z1))                                # Q = r q through the screen
         self.flux = lambda x: np.vstack((np.full(x.shape[1], -q_screen), np.zeros(x.shape[1])))
 
     def _solve(self, storage=None):
