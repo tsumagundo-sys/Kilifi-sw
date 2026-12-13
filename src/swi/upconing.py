@@ -72,6 +72,57 @@ def pumped_concentration(sim):
     return _total(sim.domain, ufl.dot(sim.q, n) * sim.c * ds(1)) / den
 
 
+def _initial_pumped_c(sim):
+    """Pumped concentration before any step (sim.q is still None): the fraction of the
+    screen below the initial interface, assuming fresh water above zi and salt below."""
+    p = getattr(sim, "params", None)
+    if p is None:
+        return 0.0
+    z1, z2, zi = p["z1"], p["z2"], p["zi"]
+    return float(np.clip((zi - z1) / (z2 - z1), 0.0, 1.0)) if z2 > z1 else 0.0
+
+
+def pumped_series(sim, snapshot_times, dt0=5.0, dt_max=90.0, growth=1.4, omega=0.5,
+                  tol=1e-4, maxit=80):
+    """Advance through snapshot_times (days, increasing) recording the pumped concentration.
+
+    The step starts at dt0 and grows by `growth` after each full step up to dt_max, always
+    landing exactly on a snapshot time; omega < 1 (Picard under-relaxation) is what lets the
+    later, larger steps converge at all. A step whose Picard iteration does not converge is
+    rolled back and retried at half the size. Returns (times, pumped_c, all_converged) with
+    pumped_c clipped to [0, 1]; a snapshot at the starting time uses _initial_pumped_c.
+    """
+    times, series, all_converged = [], [], True
+    dt_try = float(dt0)
+    for target in snapshot_times:
+        target = float(target)
+        if target < sim.t - 1e-9:
+            raise ValueError(f"snapshot time {target} is before the current time {sim.t}")
+        if abs(target - sim.t) <= 1e-9:
+            c = _initial_pumped_c(sim) if sim.q is None else pumped_concentration(sim)
+            times.append(sim.t)
+            series.append(float(np.clip(c, 0.0, 1.0)))
+            continue
+        while sim.t < target - 1e-9:
+            step = min(dt_try, target - sim.t)
+            c_before, t_before, q_before = sim.c.x.array.copy(), sim.t, sim.q
+            hist_len = len(sim.history)
+            info = sim.advance(step, omega=omega, tol=tol, maxit=maxit)
+            if not info["converged"] and step > 1e-3:
+                sim.c.x.array[:] = c_before
+                sim.q = q_before
+                del sim.history[hist_len:]
+                sim.t = t_before
+                dt_try = step / 2.0
+                continue
+            all_converged = all_converged and info["converged"]
+            if step >= dt_try - 1e-12:      # a full step (not truncated by the snapshot)
+                dt_try = min(dt_try * growth, dt_max)
+        times.append(sim.t)
+        series.append(float(np.clip(pumped_concentration(sim), 0.0, 1.0)))
+    return np.array(times), np.array(series), all_converged
+
+
 def run_upconing(sim, dt, t_end, tol=1e-7, maxit=40, report=0):
     """Advance to t_end. Returns a list of (t, interface height at r = 1 m, pumped concentration,
     Picard iterations, converged)."""

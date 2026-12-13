@@ -59,6 +59,35 @@ def test_mixed_formulation_is_rejected_in_1d():
         validate(c)
 
 
+def good_upconing():
+    return {
+        "problem": "upconing",
+        "mesh": {"dimension": 2, "lengths": [500.0, 20.0], "cells": [30, 20]},
+        "upconing": {"K": 10.0, "por": 0.3, "D": 0.05, "eps": 0.0245, "Qw": 60.0,
+                     "rw": 0.1, "zi": 8.0, "z1": 14.0, "z2": 19.0,
+                     "t_end_days": 10.0, "dt_days": 0.5},
+    }
+
+
+def test_good_upconing_config_passes():
+    out = validate(good_upconing())
+    assert out["upconing"]["dt_max_days"] == out["upconing"]["dt_days"]  # default: constant step
+    assert out["upconing"]["tol"] == 1e-6
+
+
+def test_upconing_screen_outside_aquifer_is_rejected():
+    c = good_upconing(); c["upconing"]["z2"] = 25.0
+    with pytest.raises(ConfigError, match="z2"):
+        validate(c)
+
+
+def test_upconing_in_1d_is_rejected():
+    c = good_upconing()
+    c["mesh"] = {"dimension": 1, "lengths": [500.0], "cells": [30]}
+    with pytest.raises(ConfigError, match="dimension 2"):
+        validate(c)
+
+
 def test_unknown_formulation_is_rejected():
     c = good_flow(); c["formulation"] = "banana"
     with pytest.raises(ConfigError, match="formulation"):

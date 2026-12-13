@@ -15,6 +15,7 @@ from swi.config import load_config
 from swi.flow import solve_flow
 from swi.transport1d import solve_transient_ad_1d
 from swi.mixed import solve_flow_mixed
+from swi.upconing import make_upconing, pumped_series
 
 def _git_state():
     here = Path(__file__).resolve().parent
@@ -61,7 +62,29 @@ def _run_transport_1d(cfg):
     return summary, {"x": x, "c": c, "c_exact": exact}
 
 
-PROBLEMS = {"flow": _run_flow, "transport_1d": _run_transport_1d}
+def _run_upconing(cfg):
+    m, u = cfg["mesh"], cfg["upconing"]
+    sim = make_upconing(nr=m["cells"][0], nz=m["cells"][1],
+                        K=u["K"], por=u["por"], D=u["D"], eps=u["eps"],
+                        b=m["lengths"][1], zi=u["zi"], z1=u["z1"], z2=u["z2"],
+                        rw=u["rw"], R=m["lengths"][0], Qw=u["Qw"])
+    snapshots = np.linspace(0.0, u["t_end_days"], 21)
+    times, pumped_c, converged = pumped_series(
+        sim, snapshots, dt0=u["dt_days"], dt_max=u["dt_max_days"],
+        growth=u["growth"], omega=u["omega"], tol=u["tol"], maxit=u["maxit"])
+    summary = {
+        "n_cells": int(sim.domain.topology.index_map(sim.domain.topology.dim).size_global),
+        "n_steps": len(sim.history),
+        "t_end_days": float(times[-1]),
+        "final_pumped_c": float(pumped_c[-1]),
+        "all_picard_converged": bool(converged),
+        "max_salt_residual": float(max((abs(h["salt_residual"]) for h in sim.history), default=0.0)),
+        "max_water_imbalance": float(max((h["water_imbalance"] for h in sim.history), default=0.0)),
+    }
+    return summary, {"t_days": times, "pumped_c": pumped_c}
+
+
+PROBLEMS = {"flow": _run_flow, "transport_1d": _run_transport_1d, "upconing": _run_upconing}
 
 
 def run(config_path):

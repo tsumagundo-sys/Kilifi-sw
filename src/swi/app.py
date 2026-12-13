@@ -1,7 +1,12 @@
 # app.py
 import streamlit as st
 import plotly.graph_objects as go
-from calculator import run_simulation
+from swi.calculator import run_simulation
+
+
+@st.cache_data(show_spinner=False)
+def _run_cached(distance_m, depth_m, pumping_rate_m3day):
+    return run_simulation(distance_m, depth_m, pumping_rate_m3day)
 
 # --- Page Configuration ---
 st.set_page_config(page_title="Well Salinity Predictor", page_icon="💧", layout="centered")
@@ -22,7 +27,8 @@ col1, col2, col3 = st.columns(3)
 with col1:
     distance = st.number_input("Distance to Coast (meters)", min_value=10, max_value=10000, value=500, step=50)
 with col2:
-    depth = st.number_input("Well Depth (meters)", min_value=10, max_value=300, value=60, step=5)
+    depth = st.number_input("Aquifer Thickness / Well Depth (meters)", min_value=10, max_value=300, value=60, step=5,
+                            help="In the coupled upconing model this sets the aquifer thickness, with the well screen in the upper fresh-water lens.")
 with col3:
     pumping = st.number_input("Pumping Rate (m³/day)", min_value=1, max_value=100, value=10, step=1)
 
@@ -33,7 +39,7 @@ if st.button("Run Assessment", type="primary", use_container_width=True):
     
     with st.spinner("Running groundwater model..."):
         # Call our adapter function
-        years, salinity, threshold, unsafe_year = run_simulation(distance, depth, pumping)
+        years, salinity, threshold, unsafe_year = _run_cached(distance, depth, pumping)
         
     # --- Display Results ---
     st.subheader("Results")
@@ -81,6 +87,7 @@ if st.button("Run Assessment", type="primary", use_container_width=True):
         *   **Salinity (mg/L TDS):** Total Dissolved Solids. When this gets too high, plants cannot absorb water, and crop yields drop.
         *   **The Red Line (1000 mg/L):** This is the generally accepted limit for safe irrigation of most crops.
         *   **The Blue Line:** This is the predicted salinity of your well over the next 15 years based on heavy pumping drawing saltwater inland.
+        *   **The Model:** Each run solves variable-density groundwater flow coupled to salt transport (the SWI solver's axisymmetric upconing problem) around the pumped screen. Aquifer properties (conductivity, porosity, dispersion) and the coast-distance/interface relationship are fixed site assumptions in `calculator.py`, not values you entered.
         """)
 
 # Footer

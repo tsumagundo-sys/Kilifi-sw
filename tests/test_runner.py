@@ -39,6 +39,23 @@ def test_transport_run_reports_error_against_ogata_banks(tmp_path):
     assert summary["l2_error_vs_ogata_banks"] < 0.05
     assert abs(summary["courant"] - 0.5) < 1e-12
 
+def test_upconing_run_writes_pumped_concentration_series(tmp_path):
+    path = write_config(tmp_path, {
+        "problem": "upconing",
+        "mesh": {"dimension": 2, "lengths": [500.0, 20.0], "cells": [8, 6]},
+        "upconing": {"K": 10.0, "por": 0.3, "D": 0.05, "eps": 0.0245, "Qw": 10.0,
+                     "rw": 0.1, "zi": 8.0, "z1": 14.0, "z2": 19.0,
+                     "t_end_days": 2.0, "dt_days": 0.5, "tol": 1e-5, "maxit": 60, "omega": 0.5},
+    })
+    summary, run_dir = run(path)
+    assert summary["all_picard_converged"]
+    assert summary["t_end_days"] == 2.0
+    assert 0.0 <= summary["final_pumped_c"] <= 1.0
+    fields = np.load(run_dir / "output" / "fields.npz")
+    assert {"t_days", "pumped_c"} <= set(fields)
+    assert fields["t_days"][-1] == 2.0
+
+
 def test_mixed_flow_run_reports_conservation(tmp_path):
     path = write_config(tmp_path, {
         "problem": "flow", "formulation": "mixed",

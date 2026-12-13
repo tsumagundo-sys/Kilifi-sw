@@ -3,7 +3,7 @@ from pathlib import Path
 import yaml
 
 ALL_FACES = ["left", "right", "bottom", "top", "front", "back"]
-PROBLEMS = ("flow", "transport_1d")
+PROBLEMS = ("flow", "transport_1d", "upconing")
 
 
 class ConfigError(ValueError):
@@ -98,6 +98,55 @@ def _validate_transport(cfg, out, errors):
     }
 
 
+def _validate_upconing(cfg, out, errors):
+    """Axisymmetric pumped well (swi.upconing): mesh lengths are [R, b] and cells [nr, nz];
+    the upconing section carries the UPCONE parameters (metres, days) plus stepping controls."""
+    if out["mesh"]["dimension"] != 2:
+        errors.append("mesh.dimension: upconing needs dimension 2")
+    lengths = out["mesh"]["lengths"]
+    R, b = lengths if len(lengths) == 2 else (None, None)
+    u = cfg.get("upconing") or {}
+    vals = {
+        "K": _num(u.get("K"), "upconing.K", errors, positive=True),
+        "por": _num(u.get("por"), "upconing.por", errors, positive=True),
+        "D": _num(u.get("D"), "upconing.D", errors, positive=True),
+        "eps": _num(u.get("eps"), "upconing.eps", errors),
+        "Qw": _num(u.get("Qw"), "upconing.Qw", errors),
+        "rw": _num(u.get("rw"), "upconing.rw", errors, positive=True),
+        "zi": _num(u.get("zi"), "upconing.zi", errors),
+        "z1": _num(u.get("z1"), "upconing.z1", errors),
+        "z2": _num(u.get("z2"), "upconing.z2", errors),
+        "t_end_days": _num(u.get("t_end_days"), "upconing.t_end_days", errors, positive=True),
+        "dt_days": _num(u.get("dt_days"), "upconing.dt_days", errors, positive=True),
+    }
+    if vals["por"] is not None and vals["por"] > 1:
+        errors.append(f"upconing.por: must be at most 1, got {vals['por']}")
+    if vals["eps"] is not None and vals["eps"] < 0:
+        errors.append(f"upconing.eps: must not be negative, got {vals['eps']}")
+    if vals["Qw"] is not None and vals["Qw"] < 0:
+        errors.append(f"upconing.Qw: must not be negative, got {vals['Qw']}")
+    if vals["rw"] is not None and R is not None and vals["rw"] >= R:
+        errors.append("upconing.rw: must be smaller than the outer radius mesh.lengths[0]")
+    for name in ("zi", "z1", "z2"):
+        if b is not None and vals[name] is not None and not 0.0 <= vals[name] <= b:
+            errors.append(f"upconing.{name}: must lie within the aquifer thickness mesh.lengths[1] ({b})")
+    if None not in (vals["z1"], vals["z2"]) and vals["z1"] >= vals["z2"]:
+        errors.append("upconing: screen interval needs z1 < z2")
+    dt = vals["dt_days"]
+    vals["dt_max_days"] = _num(u.get("dt_max_days", dt), "upconing.dt_max_days", errors, positive=True)
+    if dt is not None and vals["dt_max_days"] is not None and vals["dt_max_days"] < dt:
+        errors.append("upconing.dt_max_days: must be at least dt_days")
+    vals["growth"] = _num(u.get("growth", 1.4), "upconing.growth", errors)
+    if vals["growth"] is not None and vals["growth"] < 1:
+        errors.append("upconing.growth: must be at least 1")
+    vals["tol"] = _num(u.get("tol", 1e-6), "upconing.tol", errors, positive=True)
+    vals["maxit"] = _posint(u.get("maxit", 40), "upconing.maxit", errors)
+    vals["omega"] = _num(u.get("omega", 1.0), "upconing.omega", errors)
+    if vals["omega"] is not None and not 0.0 < vals["omega"] <= 1.0:
+        errors.append("upconing.omega: must be in (0, 1]")
+    out["upconing"] = vals
+
+
 def validate(cfg):
     """Check a config dictionary. Returns a cleaned copy, or raises ConfigError listing every problem."""
     if not isinstance(cfg, dict):
@@ -126,6 +175,8 @@ def validate(cfg):
     if not errors:   # problem-specific checks need a sound mesh section
         if out["problem"] == "flow":
             _validate_flow(cfg, out, errors)
+        elif out["problem"] == "upconing":
+            _validate_upconing(cfg, out, errors)
         else:
             _validate_transport(cfg, out, errors)
 
